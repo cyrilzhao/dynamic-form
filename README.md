@@ -2455,6 +2455,8 @@ an object multi-column layout.
 
 `ui.order` 同时支持字段名和纯展示节点，可插入标题、说明、自定义卡片，也可用自定义组件组织可折叠分组。展示节点不会创建表单值或改变数据路径。
 
+完整可运行示例见 [DisplayComponentsExample.tsx](src/examples/DisplayComponentsExample.tsx)，启动后从侧栏“布局 → Display Components”进入（`/#/display-components`）。示例包含独立提示、字段显隐、错误自动展开、嵌套对象复用展示组件和提交结果。
+
 ```tsx
 import {
   DynamicForm,

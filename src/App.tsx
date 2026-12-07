@@ -250,6 +250,14 @@ const groups = [
     label: '布局',
     items: [
       {
+        id: 'display-components',
+        label: 'Display Components',
+        component: namedLazy(
+          () => import('./examples/DisplayComponentsExample'),
+          'DisplayComponentsExample',
+        ),
+      },
+      {
         id: 'horizontal-layout',
         label: '水平布局',
         component: namedLazy(
