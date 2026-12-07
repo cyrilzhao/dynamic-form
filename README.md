@@ -191,6 +191,8 @@ const schema = {
 
 `defaultValues` can override schema defaults at any depth and are deeply merged with object defaults. An array default is configured on the array node itself and used as a complete snapshot; `items.default` does not create new array elements or fill missing properties in existing elements. Objects, arrays of objects, and nested arrays can all be initialized as part of an object default.
 
+Schema 联动更新嵌套对象时，会递归为当前值为 `undefined` 的字段补齐 `default`，包括 Controller 注册产生的 `undefined`。已存在的值（包括空字符串、`0`、`false`、`null` 和空数组）会保留；对象仅补齐缺失的子字段，数组不会按索引合并。默认值会写入实际字段路径，因此折叠分组内的控件也能正确回显，取值和提交数据保持一致。
+
 ### Listening to Form Changes
 
 ```typescript

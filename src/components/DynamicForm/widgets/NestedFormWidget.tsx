@@ -1,15 +1,14 @@
 import { forwardRef, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useFormContext } from 'react-hook-form'
 import { Card } from '@blueprintjs/core'
+import { cloneDeep, isPlainObject } from 'lodash'
 import { DynamicForm } from '../DynamicForm'
 import type { NestedFormWidgetProps } from '../types'
 import type { ExtendedJSONSchema } from '../types/schema'
 import { useNestedSchemaRegistry } from '../context/NestedSchemaContext'
 import { usePathPrefix, joinPath } from '../context/PathPrefixContext'
-import {
-  extractSchemaDefaults,
-  mergeDefaults,
-} from '../utils/extractSchemaDefaults'
+import { extractSchemaDefaults } from '../utils/extractSchemaDefaults'
+import { wrapPrimitiveArrays } from '../utils/arrayTransformer'
 
 export type { NestedFormWidgetProps } from '../types'
 
@@ -58,32 +57,40 @@ export const NestedFormWidget = forwardRef<
       prevSchemaRef.current = schema
 
       // 提取新 schema 的默认值
-      const newDefaults = extractSchemaDefaults(schema)
+      const newDefaults = wrapPrimitiveArrays(
+        extractSchemaDefaults(schema),
+        schema,
+      )
 
       // 如果没有默认值，不需要更新
       if (Object.keys(newDefaults).length === 0) {
         return
       }
 
-      // 获取当前字段的值
-      const currentValue = parentFormContext.getValues(fullPath) || {}
-
-      // 合并默认值：只设置当前值中不存在的字段
-      // 这避免了覆盖用户已经输入的值
-      const mergedValue = mergeDefaults(newDefaults, currentValue)
-
-      // 如果合并后的值与当前值不同，才更新表单
-      const hasChanges = Object.keys(newDefaults).some((key) => {
-        return currentValue[key] === undefined && newDefaults[key] !== undefined
-      })
-
-      if (hasChanges) {
-        // 批量设置默认值到表单
-        parentFormContext.setValue(fullPath, mergedValue, {
-          shouldValidate: false,
-          shouldDirty: false,
+      const applyMissingDefaults = (
+        defaults: Record<string, unknown>,
+        prefix: string,
+      ): void => {
+        Object.entries(defaults).forEach(([key, value]) => {
+          const path = `${prefix}.${key}`
+          const currentValue: unknown = parentFormContext.getValues(path)
+          if (
+            isPlainObject(value) &&
+            (currentValue === undefined || isPlainObject(currentValue)) &&
+            Object.keys(value as object).length > 0
+          ) {
+            applyMissingDefaults(value as Record<string, unknown>, path)
+          } else if (currentValue === undefined) {
+            // Controller 注册可能产生 undefined。逐叶子路径写入默认值，
+            // 同步已挂载控件，同时保留 null、空字符串、false、0 和已有数组。
+            parentFormContext.setValue(path, cloneDeep(value), {
+              shouldValidate: false,
+              shouldDirty: false,
+            })
+          }
         })
       }
+      applyMissingDefaults(newDefaults, fullPath)
     }, [schema, fullPath, parentFormContext])
 
     // ✅ 使用 useCallback 缓存 onSubmit 函数，避免每次渲染都创建新函数
