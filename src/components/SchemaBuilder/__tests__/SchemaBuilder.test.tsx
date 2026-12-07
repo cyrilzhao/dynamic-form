@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { SchemaBuilder, useSchemaBuilder } from '../SchemaBuilder'
 import { basicSchema, nestedSchema, arraySchema } from './testHelpers'
+import type { ExtendedJSONSchema } from '../../DynamicForm/types/schema'
 
 // Mock DynamicForm 组件
 jest.mock('../../DynamicForm', () => ({
@@ -777,7 +778,321 @@ describe('SchemaBuilder', () => {
     })
   })
 
+  describe('展示布局的编辑与导入边界', () => {
+    const createScopedSchema = (): ExtendedJSONSchema => {
+      const createObject = (title: string): ExtendedJSONSchema => ({
+        type: 'object',
+        title,
+        properties: {
+          email: { type: 'string', title: `${title} Email` },
+          remark: { type: 'string', title: `${title} Remark` },
+        },
+        ui: {
+          order: [
+            'email',
+            {
+              id: 'group',
+              component: 'section',
+              props: { title: 'email', children: ['email'] },
+              children: [
+                {
+                  id: 'inner',
+                  component: 'section',
+                  children: ['email', 'remark'],
+                },
+              ],
+            },
+          ],
+        },
+      })
+      return {
+        type: 'object',
+        properties: {
+          email: { type: 'string', title: 'Root Email' },
+          profile: createObject('Profile'),
+          contacts: {
+            type: 'array',
+            title: 'Contacts',
+            items: createObject('Contact'),
+          },
+        },
+        ui: {
+          order: [
+            'email',
+            {
+              id: 'root-group',
+              component: 'section',
+              children: ['profile', 'contacts'],
+            },
+          ],
+        },
+      }
+    }
+
+    it.each(['object', 'array'] as const)(
+      '重命名 %s 内的字段只更新所属对象的所有引用',
+      async (scope) => {
+        const original = createScopedSchema()
+        const path =
+          scope === 'object'
+            ? ['properties', 'profile', 'properties', 'email']
+            : ['properties', 'contacts', 'items', 'properties', 'email']
+        const onChange = jest.fn()
+        render(
+          <SchemaBuilder
+            defaultValue={original}
+            initialSelectedPath={path}
+            onChange={onChange}
+            previewMode="none"
+          />,
+        )
+        const input = screen.getByDisplayValue('email')
+        fireEvent.change(input, { target: { value: 'mail' } })
+        fireEvent.blur(input)
+        await waitFor(() => expect(onChange).toHaveBeenCalled())
+        const next = onChange.mock.calls[
+          onChange.mock.calls.length - 1
+        ][0] as ExtendedJSONSchema
+        const owner =
+          scope === 'object'
+            ? next.properties!.profile
+            : (next.properties!.contacts.items as ExtendedJSONSchema)
+        expect(owner.properties!.email).toBeUndefined()
+        expect(owner.properties!.mail).toMatchObject({ type: 'string' })
+        expect(owner.ui!.order).toEqual([
+          'mail',
+          {
+            id: 'group',
+            component: 'section',
+            props: { title: 'email', children: ['email'] },
+            children: [
+              {
+                id: 'inner',
+                component: 'section',
+                children: ['mail', 'remark'],
+              },
+            ],
+          },
+        ])
+        expect(next.ui).toEqual(original.ui)
+        expect(next.properties!.email).toEqual(original.properties!.email)
+        const otherKey = scope === 'object' ? 'contacts' : 'profile'
+        expect(next.properties![otherKey]).toEqual(
+          original.properties![otherKey],
+        )
+        expect(original.properties!.profile.properties!.email).toBeDefined()
+      },
+    )
+
+    it.each(['object', 'array'] as const)(
+      '删除 %s 内的字段只清理所属对象的引用，保留展示参数',
+      async (scope) => {
+        const original = createScopedSchema()
+        const onChange = jest.fn()
+        render(
+          <SchemaBuilder
+            defaultValue={original}
+            onChange={onChange}
+            previewMode="none"
+          />,
+        )
+        if (scope === 'object') {
+          expandTreeNode(/Profile \(profile\)/)
+        } else {
+          expandTreeNode(/Contacts \(contacts\)/)
+          expandTreeNode(/Contact \(items\)/)
+        }
+        const label =
+          scope === 'object'
+            ? /Profile Email \(email\)/
+            : /Contact Email \(email\)/
+        fireEvent.click(getTreeNodeContent(label).querySelector('button')!)
+        fireEvent.click(await screen.findByText('Delete Node'))
+        await waitFor(() => expect(onChange).toHaveBeenCalled())
+        const next = onChange.mock.calls[
+          onChange.mock.calls.length - 1
+        ][0] as ExtendedJSONSchema
+        const owner =
+          scope === 'object'
+            ? next.properties!.profile
+            : (next.properties!.contacts.items as ExtendedJSONSchema)
+        expect(owner.properties!.email).toBeUndefined()
+        expect(owner.properties!.remark).toBeDefined()
+        expect(owner.ui!.order).toEqual([
+          {
+            id: 'group',
+            component: 'section',
+            props: { title: 'email', children: ['email'] },
+            children: [
+              { id: 'inner', component: 'section', children: ['remark'] },
+            ],
+          },
+        ])
+        expect(next.ui).toEqual(original.ui)
+        expect(next.properties!.email).toEqual(original.properties!.email)
+        const otherKey = scope === 'object' ? 'contacts' : 'profile'
+        expect(next.properties![otherKey]).toEqual(
+          original.properties![otherKey],
+        )
+      },
+    )
+
+    it('重命名真实对象字段更新外层引用，但保留该对象自己的布局', async () => {
+      const original = createScopedSchema()
+      const onChange = jest.fn()
+      render(
+        <SchemaBuilder
+          defaultValue={original}
+          initialSelectedPath={['properties', 'profile']}
+          onChange={onChange}
+          previewMode="none"
+        />,
+      )
+      const input = screen.getByDisplayValue('profile')
+      fireEvent.change(input, { target: { value: 'details' } })
+      fireEvent.blur(input)
+      await waitFor(() => expect(onChange).toHaveBeenCalled())
+      const next = onChange.mock.calls[
+        onChange.mock.calls.length - 1
+      ][0] as ExtendedJSONSchema
+      expect(next.properties!.profile).toBeUndefined()
+      expect(next.properties!.details).toEqual(original.properties!.profile)
+      expect(next.ui!.order).toEqual([
+        'email',
+        {
+          id: 'root-group',
+          component: 'section',
+          children: ['details', 'contacts'],
+        },
+      ])
+    })
+
+    it('JSON 导入完整保留多层展示布局与静态组件参数', async () => {
+      const imported = createScopedSchema()
+      const onChange = jest.fn()
+      render(<SchemaBuilder onChange={onChange} previewMode="none" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'JSON Schema' }), {
+        target: { value: JSON.stringify(imported) },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+      await waitFor(() => expect(onChange).toHaveBeenCalled())
+      expect(onChange.mock.calls[onChange.mock.calls.length - 1][0]).toEqual(
+        imported,
+      )
+      expect(
+        screen.queryByText('Invalid ExtendedJSONSchema'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('JSON 导入的深层展示节点非法时保留原有 Schema，修正后可再次应用', async () => {
+      const original = createScopedSchema()
+      const invalid = {
+        ...original,
+        ui: {
+          order: [{ id: 'group', component: 'section', children: [null] }],
+        },
+      }
+      const onChange = jest.fn()
+      render(
+        <SchemaBuilder
+          defaultValue={original}
+          onChange={onChange}
+          previewMode="none"
+        />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }))
+      const editor = screen.getByRole('textbox', { name: 'JSON Schema' })
+      fireEvent.change(editor, { target: { value: JSON.stringify(invalid) } })
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+      expect(screen.getByText('Invalid ExtendedJSONSchema')).toBeVisible()
+      expect(onChange).not.toHaveBeenCalled()
+      expect(getTreeNodeContent(/Root Email \(email\)/)).toBeInTheDocument()
+      fireEvent.change(editor, { target: { value: JSON.stringify(original) } })
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+      await waitFor(() => expect(onChange).toHaveBeenCalledWith(original))
+    })
+  })
+
   describe('字段重命名功能', () => {
+    it('重命名字段时更新视觉分组中的引用并保留展示参数', async () => {
+      const onChange = jest.fn()
+      render(
+        <SchemaBuilder
+          defaultValue={{
+            type: 'object',
+            properties: { email: { type: 'string', title: 'Email' } },
+            ui: {
+              order: [
+                {
+                  id: 'account',
+                  component: 'section',
+                  props: { title: 'email' },
+                  children: ['email'],
+                },
+              ],
+            },
+          }}
+          onChange={onChange}
+          previewMode="none"
+        />,
+      )
+      const input = screen.getByDisplayValue('email')
+      fireEvent.change(input, { target: { value: 'mail' } })
+      fireEvent.blur(input)
+      await waitFor(() => expect(onChange).toHaveBeenCalled())
+      expect(
+        onChange.mock.calls[onChange.mock.calls.length - 1]?.[0],
+      ).toMatchObject({
+        properties: { mail: { type: 'string' } },
+        ui: {
+          order: [
+            {
+              id: 'account',
+              component: 'section',
+              props: { title: 'email' },
+              children: ['mail'],
+            },
+          ],
+        },
+      })
+    })
+
+    it('删除字段时清理视觉分组引用并保留空分组', async () => {
+      const onChange = jest.fn()
+      render(
+        <SchemaBuilder
+          defaultValue={{
+            type: 'object',
+            properties: {
+              email: { type: 'string', title: 'Email' },
+              remark: { type: 'string', title: 'Remark' },
+            },
+            ui: {
+              order: [
+                { id: 'account', component: 'section', children: ['email'] },
+              ],
+            },
+          }}
+          onChange={onChange}
+          previewMode="none"
+        />,
+      )
+      const node = getTreeNodeContent(/Email/)
+      fireEvent.click(node.querySelector('button')!)
+      fireEvent.click(await screen.findByText('Delete Node'))
+      await waitFor(() => expect(onChange).toHaveBeenCalled())
+      expect(
+        onChange.mock.calls[onChange.mock.calls.length - 1]?.[0],
+      ).toMatchObject({
+        ui: { order: [{ id: 'account', component: 'section', children: [] }] },
+      })
+      expect(
+        onChange.mock.calls[onChange.mock.calls.length - 1]?.[0].properties
+          .email,
+      ).toBeUndefined()
+    })
+
     it('修改字段 name 应该重命名 key', async () => {
       const onChange = jest.fn()
       render(<SchemaBuilder defaultValue={basicSchema} onChange={onChange} />)

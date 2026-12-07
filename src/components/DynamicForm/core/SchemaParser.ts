@@ -4,6 +4,7 @@ import type {
   ValidationRules,
   FieldOption,
 } from '../types/schema'
+import { getFieldOrder } from '../utils/getFieldOrder'
 
 /**
  * Schema 解析配置
@@ -69,7 +70,7 @@ export class SchemaParser {
    */
   static parse(
     schema: ExtendedJSONSchema,
-    options: ParseOptions = {}
+    options: ParseOptions = {},
   ): FieldConfig[] {
     const { parentPath = '', prefixLabel = '', inheritedUI } = options
     const fields: FieldConfig[] = []
@@ -80,7 +81,7 @@ export class SchemaParser {
 
     const properties = schema.properties
     const required = schema.required || []
-    const order = schema.ui?.order || Object.keys(properties)
+    const order = getFieldOrder({ order: schema.ui?.order, properties })
 
     for (const key of order) {
       const property = properties[key]
@@ -113,7 +114,7 @@ export class SchemaParser {
         fieldSchema,
         required.includes(key),
         newPrefixLabel,
-        newInheritedUI
+        newInheritedUI,
       )
 
       if (!fieldConfig.hidden) {
@@ -132,7 +133,7 @@ export class SchemaParser {
     schema: ExtendedJSONSchema,
     required: boolean,
     prefixLabel: string,
-    inheritedUI: ParseOptions['inheritedUI']
+    inheritedUI: ParseOptions['inheritedUI'],
   ): FieldConfig {
     const ui = schema.ui || {}
 
@@ -232,7 +233,7 @@ export class SchemaParser {
    */
   static getValidationRules(
     schema: ExtendedJSONSchema,
-    required: boolean = false
+    required: boolean = false,
   ): ValidationRules {
     const rules: ValidationRules = {}
     const errorMessages = schema.ui?.errorMessages || {}
@@ -338,7 +339,7 @@ export class SchemaParser {
    * 获取选项列表
    */
   private static getOptions(
-    schema: ExtendedJSONSchema
+    schema: ExtendedJSONSchema,
   ): FieldOption[] | undefined {
     // 如果有 enum，使用 enum 生成选项
     if (schema.enum) {
