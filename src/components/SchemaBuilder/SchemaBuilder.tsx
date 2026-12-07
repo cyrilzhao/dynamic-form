@@ -18,6 +18,7 @@ import type {
   SchemaBuilderRef,
 } from './types'
 import type { ExtendedJSONSchema } from '../DynamicForm/types/schema'
+import { updateFieldOrder } from '../DynamicForm/utils/updateFieldOrder'
 import { SchemaTree } from './components/SchemaTree/SchemaTree'
 import { PropertyEditor } from './components/PropertyEditor/PropertyEditor'
 import {
@@ -87,6 +88,7 @@ export const SchemaBuilder = forwardRef<SchemaBuilderRef, SchemaBuilderProps>(
       style,
       options,
       widgetDefinitions = [],
+      displayComponents,
     },
     ref,
   ) => {
@@ -445,6 +447,18 @@ export const SchemaBuilder = forwardRef<SchemaBuilderRef, SchemaBuilderProps>(
                 Object.keys(parentNode).forEach((key) => delete parentNode[key])
                 Object.assign(parentNode, newProperties)
 
+                const ownerPath = parentPath.slice(0, -1)
+                const owner: ExtendedJSONSchema = ownerPath.length
+                  ? get(nextSchema, ownerPath)
+                  : nextSchema
+                if (owner.ui?.order) {
+                  owner.ui.order = updateFieldOrder({
+                    order: owner.ui.order,
+                    fieldName: oldKey,
+                    newFieldName: newKey,
+                  })
+                }
+
                 // Update selected path to reflect the new key
                 const newPath = [...parentPath, newKey]
                 setSelectedPath(newPath)
@@ -665,6 +679,16 @@ export const SchemaBuilder = forwardRef<SchemaBuilderRef, SchemaBuilderProps>(
             } else {
               if (parentPath[parentPath.length - 1] === 'properties') {
                 delete parentNode[keyToDelete]
+                const ownerPath = parentPath.slice(0, -1)
+                const owner: ExtendedJSONSchema = ownerPath.length
+                  ? get(nextSchema, ownerPath)
+                  : nextSchema
+                if (owner.ui?.order) {
+                  owner.ui.order = updateFieldOrder({
+                    order: owner.ui.order,
+                    fieldName: keyToDelete,
+                  })
+                }
               } else if (keyToDelete === 'items') {
                 delete parentNode.items
               }
@@ -850,6 +874,7 @@ export const SchemaBuilder = forwardRef<SchemaBuilderRef, SchemaBuilderProps>(
                 <div className="preview-content">
                   <DynamicForm
                     schema={schema}
+                    displayComponents={displayComponents}
                     onChange={setPreviewData}
                     columnsCount={previewColumnsCount}
                   />
@@ -879,6 +904,7 @@ export const SchemaBuilder = forwardRef<SchemaBuilderRef, SchemaBuilderProps>(
           <div className="preview-content">
             <DynamicForm
               schema={schema}
+              displayComponents={displayComponents}
               onChange={setPreviewData}
               columnsCount={previewColumnsCount}
             />

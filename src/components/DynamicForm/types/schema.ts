@@ -1,5 +1,6 @@
 import type { JSONSchema7 } from 'json-schema'
 import type { LinkageConfig } from './linkage'
+import type { UIOrderItem } from './uiOrder'
 
 // 重新导出联动相关类型，方便其他模块使用
 export type { LinkageConfig, ConditionExpression } from './linkage'
@@ -112,7 +113,8 @@ export interface UIConfig {
   help?: string
   className?: string
   style?: React.CSSProperties
-  order?: string[]
+  /** 字段名或纯展示节点；未引用字段按 properties 原始顺序追加。 */
+  order?: readonly UIOrderItem[]
   errorMessages?: ErrorMessages
   /** 同一字段可选的独立编辑模式，由 VariantWidget 在运行时选择。 */
   variants?: FieldVariant[]

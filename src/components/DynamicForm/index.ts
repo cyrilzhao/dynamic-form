@@ -15,6 +15,14 @@ export type {
 } from './types'
 export { FieldRegistry } from './core/FieldRegistry'
 export { SchemaParser } from './core/SchemaParser'
+export { getFieldOrder } from './utils/getFieldOrder'
+export type { GetFieldOrderParams } from './utils/getFieldOrder'
+export type {
+  UIOrderItem,
+  UIOrderDisplayNode,
+  DisplayComponentProps,
+  DisplayComponentRegistry,
+} from './types/uiOrder'
 export { createMultipartFormData } from './utils/createMultipartFormData'
 export type {
   MultipartFileReference,

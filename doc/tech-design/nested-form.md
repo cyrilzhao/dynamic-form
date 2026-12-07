@@ -908,6 +908,7 @@ formRef.current?.clear()
 
 **内部机制**：
 
+- Schema 联动改变嵌套对象结构后，`NestedFormWidget` 递归检查默认值对应的字段路径，仅为当前值为 `undefined` 的位置写入默认值。Controller 注册产生的 `undefined` 不再覆盖默认值；已有的空字符串、`0`、`false`、`null` 和数组值都会保留。逐字段写入可同步已挂载的叶子 Controller，且不会将整个对象重新赋值或按索引补齐已有数组。
 - `setValues` 递归遍历传入的对象，对每一层路径（如 `address`、`address.street`、`company.location.city`）都调用 `setValue`，确保嵌套 `NestedFormWidget` 内部的子 Controller 都能正确更新
 - `reset()` 恢复 schema 默认值与 `DynamicForm.defaultValues`；`clear()` 根据 schema 结构为每个字段生成类型恰当的空值（`string → ''`、`array → []`、`object → {}`），避免 React 受控组件因收到 `undefined` 而保留旧值
 - 由 `ArrayFieldWidget/useFieldArray` 管理的动态基本类型数组（如 `tags: ['a', 'b']`）会在内部自动包装为对象数组格式，对外仍保持原始基本类型数组

@@ -14,6 +14,8 @@ import {
 import { Button } from '@blueprintjs/core'
 import { SchemaParser } from './core/SchemaParser'
 import { FormField } from './layout/FormField'
+import { FormLayout } from './layout/FormLayout'
+import { DisplayComponentsProvider } from './context/DisplayComponentsContext'
 import { ErrorList } from './components/ErrorList'
 import type { DynamicFormProps, DynamicFormRef } from './types'
 import type {
@@ -749,6 +751,7 @@ const DynamicFormInner = React.memo(
         onChangeError,
         onTextFieldFocus,
         widgets,
+        displayComponents,
         linkageFunctions,
         linkageContext,
         callbacks,
@@ -2031,8 +2034,97 @@ const DynamicFormInner = React.memo(
       )
 
       // 使用 useMemo 缓存字段内容，避免每次渲染都创建新的 children
-      const fieldsContent = useMemo(
-        () => (
+      const fieldsContent = useMemo(() => {
+        const fieldNodes = fields.map((field) => {
+          const currentValue = field.name
+            .split('.')
+            .reduce((current: any, key) => current?.[key], methods.getValues())
+          const variant =
+            field.schema?.ui?.widget === 'variant'
+              ? null
+              : resolveVariantForValue(
+                  field.schema || {},
+                  currentValue,
+                  callbacksRef.current,
+                  mergedHelpers,
+                )
+          if (variant) {
+            const variantSchema = buildVariantSchema(
+              field.schema || {},
+              variant,
+            )
+            field = {
+              ...field,
+              type: variant.type,
+              widget: variant.widget || field.widget,
+              schema: variantSchema,
+            }
+          }
+          const linkageState = linkageStates[field.name]
+
+          // 如果联动状态指定不可见，则不渲染该字段
+          if (isFieldHiddenByLinkage(field.name, linkageStates)) {
+            return null
+          }
+
+          // 如果存在 schema 联动，合并到字段 schema
+          let effectiveField = field
+          if (linkageState?.schema) {
+            const mergedSchema = mergeSchemaWithLinkage(
+              field.schema || { type: 'object', properties: {} },
+              linkageState.schema,
+            )
+            effectiveField = {
+              ...field,
+              schema: mergedSchema,
+              // 重新提取 UI 属性到 field 对象，确保 UI 联动生效
+              placeholder: mergedSchema.ui?.placeholder ?? field.placeholder,
+              description: mergedSchema.ui?.help ?? field.description,
+              widget: mergedSchema.ui?.widget ?? field.widget,
+              disabled: mergedSchema.ui?.disabled ?? field.disabled,
+              readonly: mergedSchema.ui?.readonly ?? field.readonly,
+              hidden: mergedSchema.ui?.hidden ?? field.hidden,
+              // 统一在此处应用 options 联动
+              options: linkageState?.options ?? field.options,
+            }
+          } else if (linkageState?.options) {
+            // 只有 options 联动时，也需要更新 field
+            effectiveField = {
+              ...field,
+              options: linkageState.options,
+            }
+          }
+
+          return (
+            <FormField
+              key={field.name}
+              field={effectiveField}
+              disabled={
+                disabled || field.disabled || loading || linkageState?.disabled
+              }
+              readonly={readonly || field.readonly || linkageState?.readonly}
+              linkageState={linkageState}
+              layout={layout}
+              labelWidth={labelWidth}
+              fieldRowStyle={fieldRowStyle}
+              fieldLabelStyle={fieldLabelStyle}
+              fieldControlStyle={fieldControlStyle}
+              enableVirtualScroll={enableVirtualScroll}
+              virtualScrollHeight={virtualScrollHeight}
+              columnsCount={columnsCount}
+              onTextFieldFocus={effectiveTextFieldFocus}
+            />
+          )
+        })
+        const fieldElements = new Map(
+          fields.map((field, index) => [
+            asNestedForm && pathPrefix
+              ? field.name.slice(pathPrefix.length + 1)
+              : field.name,
+            fieldNodes[index],
+          ]),
+        )
+        return (
           <div
             className="dynamic-form__fields"
             style={{
@@ -2046,118 +2138,37 @@ const DynamicFormInner = React.memo(
                 : undefined),
             }}
           >
-            {fields.map((field) => {
-              const currentValue = field.name
-                .split('.')
-                .reduce(
-                  (current: any, key) => current?.[key],
-                  methods.getValues(),
-                )
-              const variant =
-                field.schema?.ui?.widget === 'variant'
-                  ? null
-                  : resolveVariantForValue(
-                      field.schema || {},
-                      currentValue,
-                      callbacksRef.current,
-                      mergedHelpers,
-                    )
-              if (variant) {
-                const variantSchema = buildVariantSchema(
-                  field.schema || {},
-                  variant,
-                )
-                field = {
-                  ...field,
-                  type: variant.type,
-                  widget: variant.widget || field.widget,
-                  schema: variantSchema,
-                }
-              }
-              const linkageState = linkageStates[field.name]
-
-              // 如果联动状态指定不可见，则不渲染该字段
-              if (isFieldHiddenByLinkage(field.name, linkageStates)) {
-                return null
-              }
-
-              // 如果存在 schema 联动，合并到字段 schema
-              let effectiveField = field
-              if (linkageState?.schema) {
-                const mergedSchema = mergeSchemaWithLinkage(
-                  field.schema || { type: 'object', properties: {} },
-                  linkageState.schema,
-                )
-                effectiveField = {
-                  ...field,
-                  schema: mergedSchema,
-                  // 重新提取 UI 属性到 field 对象，确保 UI 联动生效
-                  placeholder:
-                    mergedSchema.ui?.placeholder ?? field.placeholder,
-                  description: mergedSchema.ui?.help ?? field.description,
-                  widget: mergedSchema.ui?.widget ?? field.widget,
-                  disabled: mergedSchema.ui?.disabled ?? field.disabled,
-                  readonly: mergedSchema.ui?.readonly ?? field.readonly,
-                  hidden: mergedSchema.ui?.hidden ?? field.hidden,
-                  // 统一在此处应用 options 联动
-                  options: linkageState?.options ?? field.options,
-                }
-              } else if (linkageState?.options) {
-                // 只有 options 联动时，也需要更新 field
-                effectiveField = {
-                  ...field,
-                  options: linkageState.options,
-                }
-              }
-
-              return (
-                <FormField
-                  key={field.name}
-                  field={effectiveField}
-                  disabled={
-                    disabled ||
-                    field.disabled ||
-                    loading ||
-                    linkageState?.disabled
-                  }
-                  readonly={
-                    readonly || field.readonly || linkageState?.readonly
-                  }
-                  linkageState={linkageState}
-                  layout={layout}
-                  labelWidth={labelWidth}
-                  fieldRowStyle={fieldRowStyle}
-                  fieldLabelStyle={fieldLabelStyle}
-                  fieldControlStyle={fieldControlStyle}
-                  enableVirtualScroll={enableVirtualScroll}
-                  virtualScrollHeight={virtualScrollHeight}
-                  columnsCount={columnsCount}
-                  onTextFieldFocus={effectiveTextFieldFocus}
-                />
-              )
-            })}
+            <FormLayout
+              order={schema.ui?.order}
+              properties={schema.properties}
+              fieldElements={fieldElements}
+              pathPrefix={asNestedForm ? pathPrefix : ''}
+              columnsCount={columnsCount}
+            />
           </div>
-        ),
-        [
-          disabled,
-          enableVirtualScroll,
-          fields,
-          fieldControlStyle,
-          fieldLabelStyle,
-          fieldRowStyle,
-          linkageStates,
-          labelWidth,
-          layout,
-          loading,
-          readonly,
-          virtualScrollHeight,
-          fieldsWrapperStyle,
-          columnsCount,
-          effectiveTextFieldFocus,
-          mergedHelpers,
-          methods,
-        ],
-      )
+        )
+      }, [
+        disabled,
+        enableVirtualScroll,
+        fields,
+        schema,
+        asNestedForm,
+        pathPrefix,
+        fieldControlStyle,
+        fieldLabelStyle,
+        fieldRowStyle,
+        linkageStates,
+        labelWidth,
+        layout,
+        loading,
+        readonly,
+        virtualScrollHeight,
+        fieldsWrapperStyle,
+        columnsCount,
+        effectiveTextFieldFocus,
+        mergedHelpers,
+        methods,
+      ])
 
       // 使用 useMemo 缓存带 Provider 的字段内容
       const renderedFields = useMemo(() => {
@@ -2233,7 +2244,11 @@ const DynamicFormInner = React.memo(
               <HelpersProvider helpers={mergedHelpers}>
                 <CallbacksProvider callbacks={stableCallbacks}>
                   <WidgetsProvider widgets={stableWidgets}>
-                    {content}
+                    <DisplayComponentsProvider
+                      value={displayComponents || EMPTY_WIDGETS}
+                    >
+                      {content}
+                    </DisplayComponentsProvider>
                   </WidgetsProvider>
                 </CallbacksProvider>
               </HelpersProvider>
@@ -2253,6 +2268,7 @@ const DynamicFormInner = React.memo(
         renderedFields,
         submitButton,
         stableWidgets,
+        displayComponents,
         stableCallbacks,
         effectiveTextFieldFocus,
         mergedHelpers,

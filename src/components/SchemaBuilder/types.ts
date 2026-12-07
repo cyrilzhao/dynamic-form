@@ -1,5 +1,6 @@
 import type { ExtendedJSONSchema } from '../DynamicForm/types/schema'
 import type { WidgetDefinition } from '../DynamicForm/types/widgets'
+import type { DisplayComponentRegistry } from '../DynamicForm/types/uiOrder'
 
 export type PreviewMode = 'both' | 'form' | 'json' | 'none'
 
@@ -54,6 +55,8 @@ export interface SchemaBuilderProps {
 
   /** Widget 元数据，用于 custom widget 选择、值 Schema 合并和 Props 参数表单。 */
   widgetDefinitions?: WidgetDefinition[]
+  /** 提供给表单预览的纯展示组件注册表。 */
+  displayComponents?: DisplayComponentRegistry
 
   /**
    * Control preview panel visibility

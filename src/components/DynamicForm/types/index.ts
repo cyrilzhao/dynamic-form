@@ -2,6 +2,7 @@ import type { FocusEvent } from 'react'
 import type { FieldErrors } from 'react-hook-form'
 import type { ExtendedJSONSchema, FieldOption } from './schema'
 import type { LinkageFunction } from './linkage'
+import type { DisplayComponentRegistry } from './uiOrder'
 
 /**
  * Widget 回调函数类型 - 用于 ui.callbackProps
@@ -488,6 +489,8 @@ export interface DynamicFormProps {
 
   // 自定义配置
   widgets?: Record<string, React.ComponentType<any>>
+  /** 纯展示组件注册表；真正的嵌套表单继承，独立表单使用自己的注册表。 */
+  displayComponents?: DisplayComponentRegistry
   /**
    * 联动函数注册表（详见 UI_LINKAGE_DESIGN.md）。
    *

@@ -191,6 +191,8 @@ const schema = {
 
 `defaultValues` can override schema defaults at any depth and are deeply merged with object defaults. An array default is configured on the array node itself and used as a complete snapshot; `items.default` does not create new array elements or fill missing properties in existing elements. Objects, arrays of objects, and nested arrays can all be initialized as part of an object default.
 
+Schema 联动更新嵌套对象时，会递归为当前值为 `undefined` 的字段补齐 `default`，包括 Controller 注册产生的 `undefined`。已存在的值（包括空字符串、`0`、`false`、`null` 和空数组）会保留；对象仅补齐缺失的子字段，数组不会按索引合并。默认值会写入实际字段路径，因此折叠分组内的控件也能正确回显，取值和提交数据保持一致。
+
 ### Listening to Form Changes
 
 ```typescript
@@ -2449,6 +2451,93 @@ an object multi-column layout.
 - `horizontal` - Label beside input
 - `inline` - Compact inline layout
 
+#### 纯展示内容与可折叠分组
+
+`ui.order` 同时支持字段名和纯展示节点，可插入标题、说明、自定义卡片，也可用自定义组件组织可折叠分组。展示节点不会创建表单值或改变数据路径。
+
+```tsx
+import {
+  DynamicForm,
+  type DisplayComponentProps,
+  type ExtendedJSONSchema,
+} from '@/components/DynamicForm'
+
+interface SectionProps extends DisplayComponentProps {
+  title: string
+}
+
+const Section = ({
+  title,
+  children,
+  collapsed,
+  onCollapsedChange,
+  errorCount,
+}: SectionProps) => (
+  <section>
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      onClick={() => onCollapsedChange(!collapsed)}
+    >
+      {title}
+      {errorCount > 0 ? ` (${errorCount} errors)` : ''}
+    </button>
+    {children}
+  </section>
+)
+
+const Notice = ({ message }: { message: string }) => <p>{message}</p>
+const displayComponents = { section: Section, notice: Notice }
+
+const schema: ExtendedJSONSchema = {
+  type: 'object',
+  properties: {
+    username: { type: 'string', title: 'Username' },
+    email: { type: 'string', title: 'Email' },
+    remark: { type: 'string', title: 'Remark' },
+  },
+  ui: {
+    order: [
+      {
+        id: 'account-notice',
+        component: 'notice',
+        props: { message: 'Please review your account information.' },
+      },
+      {
+        id: 'account-group',
+        component: 'section',
+        props: { title: 'Account Information', defaultCollapsed: false },
+        children: ['username', 'email'],
+      },
+    ],
+  },
+}
+
+export const AccountForm = () => (
+  <DynamicForm schema={schema} displayComponents={displayComponents} />
+)
+```
+
+该示例先展示提示，再展示包含 username、email 的分组，最后在分组外追加未声明的 remark。提交结果仍是 `{ username, email, remark }`。
+
+排序与分组规则：
+
+- 字符串引用当前对象 Schema 的直接字段；展示节点使用 `id`、`component`、可选 `props` 和 `children`。
+- 未配置 order 时按 properties 顺序；配置后未引用的字段按原始顺序追加到当前对象布局末尾。
+- 分组 children 中的字段也算已引用；重复字段保留首次出现的位置，未知字段忽略。
+- 视觉分组共享当前对象的字段作用域，不增加路径前缀；真实嵌套对象在自身 ui.order 中组织自己的字段。
+- 节点 id 应保持稳定且同级唯一。节点 component 从 displayComponents 查找，props 为静态组件参数。
+- 字段静态隐藏或联动隐藏时，独立提示和分组容器继续存在。隐藏字段不会被重新追加到末尾。
+- 多列布局中展示节点默认跨满所有列，分组子字段沿用当前列数和 ui.colSpan。
+
+折叠由框架控制：`props.defaultCollapsed` 设置初始状态，组件调用 `onCollapsedChange` 切换状态。组件必须始终渲染 children；框架会隐藏其容器并保留字段挂载、值、校验与提交。发生校验错误或再次提交且仍有错误时，相关祖先分组自动展开。
+
+框架注入 `nodeId`、`children`、`collapsed`、`onCollapsedChange`、`errorCount`，优先于静态 props。errorCount 统计存在错误的字段引用数量；嵌套对象作为一个引用计数。没有配置 children 的独立展示组件，其 children 为 undefined。
+
+展示组件与输入 widgets 分别注册。真正的嵌套表单和数组对象项继承展示组件注册表；独立 DynamicForm 使用自己的注册表。未注册的组件显示配置错误并保留可见的子字段。SchemaBuilder 可通过同名 displayComponents prop 将注册表传入预览；展示节点目前通过 JSON 配置，尚无专用可视化布局编辑器。
+
+`getFieldOrder({ order: schema.ui?.order, properties: schema.properties })` 已导出，供需要纯字段顺序的逻辑复用。它不会处理字段显隐，也不会修改传入配置。实现细节参见[纯展示布局技术设计](doc/tech-design/form-display-layout.md)。
+
 #### Field Path Flattening
 
 Simplify deeply nested parameter display while maintaining data structure:
@@ -2507,44 +2596,44 @@ Additional UI customization options:
 
 **All UI Options:**
 
-| Option                                                   | Type                    | Description                                                                                                |
-| -------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `widget`                                                 | `string`                | Widget type                                                                                                |
-| `placeholder`                                            | `string`                | Input placeholder text                                                                                     |
-| `help`                                                   | `string`                | Additional UI help text; prefer the top-level JSON Schema `description`                                    |
-| `className`                                              | `string`                | Custom CSS class                                                                                           |
-| `style`                                                  | `React.CSSProperties`   | Inline style for the field container                                                                       |
-| `disabled`                                               | `boolean`               | Disable field                                                                                              |
-| `readonly`                                               | `boolean`               | Make field readonly                                                                                        |
-| `hidden`                                                 | `boolean`               | Hide field                                                                                                 |
-| `order`                                                  | `string[]`              | Explicit render order of direct child properties in an object schema                                       |
-| `layout`                                                 | `string`                | Layout override                                                                                            |
-| `labelWidth`                                             | `number`                | Label width (horizontal layout)                                                                            |
-| `prefixLabel`                                            | `string`                | Prefix added to a field label, mainly for flattened nested objects                                         |
-| `columnsCount`                                           | `number`                | Multi-column layout count for `object` schemas only                                                        |
-| `colSpan`                                                | `number`                | Number of columns a child field spans in an object multi-column layout                                     |
-| `linkages`                                               | `array`                 | Field linkage configurations                                                                               |
-| `flattenPath`                                            | `boolean`               | Flatten nested path                                                                                        |
-| `flattenPrefix`                                          | `boolean`               | Add parent title as prefix                                                                                 |
-| `errorMessages`                                          | `object`                | Custom error messages                                                                                      |
-| `widgetProps`                                            | `object`                | Props passed to widget component                                                                           |
-| `callbackProps`                                          | `object`                | Callback function refs (key=prop name, value=function name from `callbacks` or `{ type: 'script', code }`) |
-| `transform`                                              | `object`                | Value transform config (see below)                                                                         |
-| `arrayMode`                                              | `'dynamic' \| 'static'` | Array editing mode                                                                                         |
-| `showAddButton` / `showRemoveButton` / `showMoveButtons` | `boolean`               | Array action visibility                                                                                    |
-| `enableDragSort`                                         | `boolean`               | Enable drag sorting for arrays                                                                             |
-| `addButtonText` / `removeButtonText` / `emptyText`       | `string`                | Array action and empty-state text                                                                          |
-| `itemLayout`                                             | `string`                | Layout for array items                                                                                     |
-| `itemClassName`                                          | `string`                | Custom CSS class applied to array items                                                                    |
-| `itemStyle`                                              | `React.CSSProperties`   | Inline style applied to array items                                                                        |
-| `autogenerate`                                           | `'uuid'`                | Auto-generate array item IDs                                                                               |
-| `variants`                                               | `FieldVariant[]`        | Alternative field schemas/widgets selected by the Variant widget                                           |
-| `defaultVariant`                                         | `string`                | Variant name used when no variant can be inferred                                                          |
-| `validators`                                             | `ValidatorRule[]`       | Field-level custom validation rules                                                                        |
+| Option                                                   | Type                     | Description                                                                                                |
+| -------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `widget`                                                 | `string`                 | Widget type                                                                                                |
+| `placeholder`                                            | `string`                 | Input placeholder text                                                                                     |
+| `help`                                                   | `string`                 | Additional UI help text; prefer the top-level JSON Schema `description`                                    |
+| `className`                                              | `string`                 | Custom CSS class                                                                                           |
+| `style`                                                  | `React.CSSProperties`    | Inline style for the field container                                                                       |
+| `disabled`                                               | `boolean`                | Disable field                                                                                              |
+| `readonly`                                               | `boolean`                | Make field readonly                                                                                        |
+| `hidden`                                                 | `boolean`                | Hide field                                                                                                 |
+| `order`                                                  | `readonly UIOrderItem[]` | 字段排序及纯展示节点；未引用字段按 properties 顺序追加                                                     |
+| `layout`                                                 | `string`                 | Layout override                                                                                            |
+| `labelWidth`                                             | `number`                 | Label width (horizontal layout)                                                                            |
+| `prefixLabel`                                            | `string`                 | Prefix added to a field label, mainly for flattened nested objects                                         |
+| `columnsCount`                                           | `number`                 | Multi-column layout count for `object` schemas only                                                        |
+| `colSpan`                                                | `number`                 | Number of columns a child field spans in an object multi-column layout                                     |
+| `linkages`                                               | `array`                  | Field linkage configurations                                                                               |
+| `flattenPath`                                            | `boolean`                | Flatten nested path                                                                                        |
+| `flattenPrefix`                                          | `boolean`                | Add parent title as prefix                                                                                 |
+| `errorMessages`                                          | `object`                 | Custom error messages                                                                                      |
+| `widgetProps`                                            | `object`                 | Props passed to widget component                                                                           |
+| `callbackProps`                                          | `object`                 | Callback function refs (key=prop name, value=function name from `callbacks` or `{ type: 'script', code }`) |
+| `transform`                                              | `object`                 | Value transform config (see below)                                                                         |
+| `arrayMode`                                              | `'dynamic' \| 'static'`  | Array editing mode                                                                                         |
+| `showAddButton` / `showRemoveButton` / `showMoveButtons` | `boolean`                | Array action visibility                                                                                    |
+| `enableDragSort`                                         | `boolean`                | Enable drag sorting for arrays                                                                             |
+| `addButtonText` / `removeButtonText` / `emptyText`       | `string`                 | Array action and empty-state text                                                                          |
+| `itemLayout`                                             | `string`                 | Layout for array items                                                                                     |
+| `itemClassName`                                          | `string`                 | Custom CSS class applied to array items                                                                    |
+| `itemStyle`                                              | `React.CSSProperties`    | Inline style applied to array items                                                                        |
+| `autogenerate`                                           | `'uuid'`                 | Auto-generate array item IDs                                                                               |
+| `variants`                                               | `FieldVariant[]`         | Alternative field schemas/widgets selected by the Variant widget                                           |
+| `defaultVariant`                                         | `string`                 | Variant name used when no variant can be inferred                                                          |
+| `validators`                                             | `ValidatorRule[]`        | Field-level custom validation rules                                                                        |
 
 **Note:** Help text should be set using the top-level `description` field (JSON Schema standard), not `ui.help`.
 
-`ui.order` controls only the render order of direct child properties in an object schema. Unlisted properties are appended in their original `properties` order and are not removed from submitted data. Style options affect rendering only; `validators` still follow the form's validation timing. `ui.transform.hideConvertedValue` controls the converted-value preview below an input and defaults to visible; it does not change the stored-domain data returned by `getValues`, `onChange`, or `onSubmit`.
+`ui.order` controls direct child field order and pure display groups in an object schema; visual groups do not add data path segments. Unlisted properties are appended in their original `properties` order and are not removed from submitted data. Style options affect rendering only; `validators` still follow the form's validation timing. `ui.transform.hideConvertedValue` controls the converted-value preview below an input and defaults to visible; it does not change the stored-domain data returned by `getValues`, `onChange`, or `onSubmit`.
 
 #### Value Transform (`ui.transform`)
 
@@ -3391,6 +3480,7 @@ wrap it with `useMemo` and include every real external dependency. Inline callba
 | `linkageContext`                        | Recommended; use a new reference when context data changes  | Shallow key/value comparison triggers linkage refresh for real changes; a new object every render causes unnecessary refreshes |
 | `helpers`                               | Recommended                                                 | Helpers are merged into the runtime; unstable references recreate the merged object and dependent calculations                 |
 | `widgets`                               | Recommended                                                 | A changed registry updates the provider and field tree; use a module constant or `useMemo` for static registries               |
+| `displayComponents`                     | Recommended                                                 | 展示组件注册表使用模块级常量或 useMemo，避免无意义的上下文更新                                                                 |
 | `customFormats`                         | Recommended                                                 | Custom formats are resolver configuration; unstable references cause repeated resolver setup                                   |
 | `onChange`, `onChangeError`, `onSubmit` | No                                                          | DynamicForm reads the latest callback through refs; update the function when its closure inputs change                         |
 | `defaultValues`                         | Usually used only at initialization                         | Reload data with `ref.setValues` or `ref.reset` instead of relying on a new object reference                                   |
@@ -3515,6 +3605,7 @@ Helpers are dependency injection, not a sandbox. Inline scripts still use dynami
 | `onChangeError`                                                                  | `(error: unknown) => void`                                   | No       | -                | Handles errors thrown by `onChange` without corrupting later batches                  |
 | `onTextFieldFocus`                                                               | `(payload: TextFieldFocusPayload) => void`                   | No       | -                | Focus callback for `text` widgets                                                     |
 | `widgets`                                                                        | `Record<string, ComponentType>`                              | No       | `{}`             | Custom widgets                                                                        |
+| `displayComponents`                                                              | `DisplayComponentRegistry`                                   | No       | `{}`             | 纯展示组件注册表，供 ui.order 中的展示节点使用                                        |
 | `helpers`                                                                        | `Record<string, any>`                                        | No       | built-in helpers | Helper utilities available in inline scripts and callbacks                            |
 | `linkageFunctions`                                                               | `Record<string, Function>`                                   | No       | `{}`             | Helper-aware linkage functions                                                        |
 | `callbacks`                                                                      | `Record<string, Function>`                                   | No       | `{}`             | Helper-aware callback registry used by validators, transforms, and `ui.callbackProps` |
